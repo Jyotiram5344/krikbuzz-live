@@ -1,5 +1,6 @@
 package com.krikbuzz.chat;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -17,14 +18,20 @@ public class RateLimitService {
     private static final long RATE_LIMIT_WINDOW_MS = RATE_LIMIT_WINDOW_SECONDS * 1000L;
 
     private final RedisTemplate<String, String> redisTemplate;
-    // In-memory sliding-window fallback when Redis is unavailable
+    // In-memory sliding-window fallback when Redis is disabled or unavailable
     private final ConcurrentHashMap<UUID, Deque<Long>> localWindows = new ConcurrentHashMap<>();
+
+    @Value("${app.redis.enabled:false}")
+    private boolean redisEnabled;
 
     public RateLimitService(RedisTemplate<String, String> redisTemplate) {
         this.redisTemplate = redisTemplate;
     }
 
     public boolean isAllowed(UUID userId) {
+        if (!redisEnabled) {
+            return isAllowedLocally(userId);
+        }
         String key = "chat:rl:" + userId;
         try {
             Long count = redisTemplate.opsForValue().increment(key);
@@ -53,6 +60,9 @@ public class RateLimitService {
     }
 
     public long getRemainingMessages(UUID userId) {
+        if (!redisEnabled) {
+            return getRemainingMessagesLocally(userId);
+        }
         String key = "chat:rl:" + userId;
         try {
             Object count = redisTemplate.opsForValue().get(key);
@@ -62,15 +72,19 @@ public class RateLimitService {
             long current = Long.parseLong((String) count);
             return Math.max(0, RATE_LIMIT_MESSAGES - current);
         } catch (Exception e) {
-            Deque<Long> window = localWindows.get(userId);
-            if (window == null) return RATE_LIMIT_MESSAGES;
-            long now = System.currentTimeMillis();
-            synchronized (window) {
-                while (!window.isEmpty() && now - window.peekFirst() >= RATE_LIMIT_WINDOW_MS) {
-                    window.pollFirst();
-                }
-                return Math.max(0, RATE_LIMIT_MESSAGES - window.size());
+            return getRemainingMessagesLocally(userId);
+        }
+    }
+
+    private long getRemainingMessagesLocally(UUID userId) {
+        Deque<Long> window = localWindows.get(userId);
+        if (window == null) return RATE_LIMIT_MESSAGES;
+        long now = System.currentTimeMillis();
+        synchronized (window) {
+            while (!window.isEmpty() && now - window.peekFirst() >= RATE_LIMIT_WINDOW_MS) {
+                window.pollFirst();
             }
+            return Math.max(0, RATE_LIMIT_MESSAGES - window.size());
         }
     }
 }

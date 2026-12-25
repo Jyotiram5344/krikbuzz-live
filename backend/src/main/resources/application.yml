@@ -45,6 +45,8 @@ logging:
 app:
   cors:
     allowed-origins: ${FRONTEND_URL:}
+  redis:
+    enabled: ${REDIS_ENABLED:false}
   jwt:
     secret: ${JWT_SECRET:your_jwt_secret_key_change_this_in_production}
     expiration: 86400000 # 24 hours in milliseconds
@@ -54,6 +56,7 @@ app:
     groq-api-key: ${GROQ_API_KEY:}
     gemini-model: ${GEMINI_MODEL:gemini-2.0-flash}
     groq-model: ${GROQ_MODEL:openai/gpt-oss-20b}
+    commentary-enabled: ${LLM_COMMENTARY_ENABLED:false}
     timeout-seconds: 10
     temperature: 0.0
   

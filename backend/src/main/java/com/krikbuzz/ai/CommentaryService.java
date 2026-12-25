@@ -28,34 +28,8 @@ public class CommentaryService {
     @Async("asyncExecutor")
     public void generateCommentary(Ball ball) {
         try {
-            StringBuilder ballDesc = new StringBuilder();
-            ballDesc.append("Over ").append(ball.getOverNumber()).append(".").append(ball.getBallInOver())
-                    .append(": ").append(ball.getBowler()).append(" to ").append(ball.getBatter()).append(" — ");
-
-            if ("WIDE".equals(ball.getExtraType())) {
-                ballDesc.append("Wide ball, 1 extra run.");
-            } else if ("NO_BALL".equals(ball.getExtraType())) {
-                ballDesc.append("No ball, 1 extra run.");
-            } else if (Boolean.TRUE.equals(ball.getIsWicket())) {
-                ballDesc.append("WICKET! ").append(ball.getBatter()).append(" is out");
-                if (ball.getDismissalType() != null) {
-                    ballDesc.append(" (").append(ball.getDismissalType()).append(")");
-                }
-                ballDesc.append(".");
-            } else {
-                int runs = ball.getRunsOffBat() != null ? ball.getRunsOffBat() : 0;
-                if (runs == 0) {
-                    ballDesc.append("Dot ball.");
-                } else if (runs == 4) {
-                    ballDesc.append("FOUR runs!");
-                } else if (runs == 6) {
-                    ballDesc.append("SIX runs!");
-                } else {
-                    ballDesc.append(runs).append(runs == 1 ? " run." : " runs.");
-                }
-            }
-
-            String commentary = llmClient.generateCommentary(ballDesc.toString(), "");
+            String ballDesc = buildGroundedDescription(ball);
+            String commentary = llmClient.generateCommentary(ballDesc, "");
             ball.setCommentary(commentary);
             ballRepository.save(ball);
 
@@ -71,5 +45,58 @@ public class CommentaryService {
         } catch (Exception e) {
             System.err.println("Error generating commentary: " + e.getMessage());
         }
+    }
+
+    private String buildGroundedDescription(Ball ball) {
+        String overLabel = ball.getOverNumber() + "." + ball.getBallInOver();
+        String bowler = ball.getBowler();
+        String batter = ball.getBatter();
+        int variant = Math.abs(ball.getSeq() != null ? ball.getSeq() : 0) % 3;
+
+        if ("WIDE".equals(ball.getExtraType())) {
+            return switch (variant) {
+                case 0 -> overLabel + ": " + bowler + " drifts one down leg to " + batter + " — wide called, 1 extra.";
+                case 1 -> overLabel + ": Stray line from " + bowler + " to " + batter + ", signaled wide for 1 extra run.";
+                default -> overLabel + ": Too wide outside off from " + bowler + "; " + batter + " leaves it for 1 extra.";
+            };
+        }
+        if ("NO_BALL".equals(ball.getExtraType())) {
+            return overLabel + ": Overstepped! No ball from " + bowler + " to " + batter + " — 1 extra run.";
+        }
+        if (Boolean.TRUE.equals(ball.getIsWicket())) {
+            String how = ball.getDismissalType() != null ? ball.getDismissalType() : "out";
+            return switch (variant) {
+                case 0 -> overLabel + ": WICKET! " + bowler + " removes " + batter + " (" + how + ")!";
+                case 1 -> overLabel + ": Breakthrough! " + batter + " is dismissed " + how + " off " + bowler + ".";
+                default -> overLabel + ": Huge moment! " + bowler + " strikes — " + batter + " departs " + how + ".";
+            };
+        }
+
+        int runs = ball.getRunsOffBat() != null ? ball.getRunsOffBat() : 0;
+        return switch (runs) {
+            case 0 -> switch (variant) {
+                case 0 -> overLabel + ": Tight delivery from " + bowler + ", " + batter + " defends — dot ball.";
+                case 1 -> overLabel + ": Good length by " + bowler + " to " + batter + ", no run.";
+                default -> overLabel + ": " + batter + " plays straight back to " + bowler + " for a dot ball.";
+            };
+            case 4 -> switch (variant) {
+                case 0 -> overLabel + ": FOUR! " + batter + " drives " + bowler + " cleanly to the boundary!";
+                case 1 -> overLabel + ": Cracking shot! " + batter + " punishes " + bowler + " for 4 runs.";
+                default -> overLabel + ": FOUR! Pure timing from " + batter + " off " + bowler + ".";
+            };
+            case 6 -> switch (variant) {
+                case 0 -> overLabel + ": SIX! " + batter + " launches " + bowler + " way over the rope!";
+                case 1 -> overLabel + ": Massive hit! " + batter + " clears the boundary off " + bowler + " for 6.";
+                default -> overLabel + ": SIX! Clean strike from " + batter + " against " + bowler + "!";
+            };
+            default -> {
+                String unit = runs == 1 ? "run" : "runs";
+                yield switch (variant) {
+                    case 0 -> overLabel + ": " + batter + " works " + bowler + " into the gap for " + runs + " " + unit + ".";
+                    case 1 -> overLabel + ": Quick running by " + batter + " off " + bowler + " — " + runs + " " + unit + ".";
+                    default -> overLabel + ": " + bowler + " to " + batter + ", neatly placed for " + runs + " " + unit + ".";
+                };
+            }
+        };
     }
 }

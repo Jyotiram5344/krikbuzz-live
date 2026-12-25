@@ -10,6 +10,7 @@ import com.krikbuzz.repository.MatchRepository;
 import com.krikbuzz.repository.PredictionRepository;
 import com.krikbuzz.ws.MatchWebSocketHandler;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -31,6 +32,9 @@ public class BallSimulatorService {
     private final ObjectProvider<MatchWebSocketHandler> webSocketHandlerProvider;
     private final Random random = new Random();
     private final Object simLock = new Object();
+
+    @Value("${app.redis.enabled:false}")
+    private boolean redisEnabled;
 
     public BallSimulatorService(BallRepository ballRepository,
                                 MatchRepository matchRepository,
@@ -87,14 +91,16 @@ public class BallSimulatorService {
             Ball ball = generateRealisticBall(matchId, innings, seq, legalBallsSoFar);
             ball = ballRepository.save(ball);
 
-            // Publish via Redis Pub/Sub (for multi-instance scaling G1), falling back to local WS broadcast
+            // Publish via Redis Pub/Sub when enabled (multi-instance scaling G1), else direct local WS broadcast
             boolean publishedToRedis = false;
-            try {
-                String ballJson = objectMapper.writeValueAsString(ball);
-                redisTemplate.convertAndSend("match:" + matchId, ballJson);
-                publishedToRedis = true;
-            } catch (Exception redisEx) {
-                System.err.println("Redis publish skipped: " + redisEx.getMessage());
+            if (redisEnabled) {
+                try {
+                    String ballJson = objectMapper.writeValueAsString(ball);
+                    redisTemplate.convertAndSend("match:" + matchId, ballJson);
+                    publishedToRedis = true;
+                } catch (Exception redisEx) {
+                    System.err.println("Redis publish skipped: " + redisEx.getMessage());
+                }
             }
 
             if (!publishedToRedis) {

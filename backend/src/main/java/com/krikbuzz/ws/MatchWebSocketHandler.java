@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -29,6 +30,9 @@ public class MatchWebSocketHandler extends TextWebSocketHandler {
     private final SessionRegistry sessionRegistry;
     private final ObjectProvider<RedisBallSubscriber> redisBallSubscriberProvider;
     private final ObjectMapper objectMapper;
+
+    @Value("${app.redis.enabled:false}")
+    private boolean redisEnabled;
 
     public MatchWebSocketHandler(
             MatchService matchService,
@@ -101,14 +105,16 @@ public class MatchWebSocketHandler extends TextWebSocketHandler {
             sessionRegistry.removePendingSession(matchId, session);
             sessionRegistry.addLiveSession(matchId, session);
 
-            // Subscribe to Redis (lazy load; best-effort so single-instance mode works without Redis)
-            try {
-                RedisBallSubscriber subscriber = redisBallSubscriberProvider.getIfAvailable();
-                if (subscriber != null) {
-                    subscriber.subscribe(matchId);
+            // Subscribe to Redis when enabled (multi-instance mode); skip cleanly in single-instance mode
+            if (redisEnabled) {
+                try {
+                    RedisBallSubscriber subscriber = redisBallSubscriberProvider.getIfAvailable();
+                    if (subscriber != null) {
+                        subscriber.subscribe(matchId);
+                    }
+                } catch (Exception redisEx) {
+                    logger.warn("Redis subscription skipped for match {}: {}", matchId, redisEx.getMessage());
                 }
-            } catch (Exception redisEx) {
-                logger.warn("Redis subscription skipped for match {}: {}", matchId, redisEx.getMessage());
             }
 
             logger.info(
