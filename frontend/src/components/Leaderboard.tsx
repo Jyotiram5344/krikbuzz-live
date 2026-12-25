@@ -10,6 +10,7 @@ export default function Leaderboard() {
 
   useEffect(() => {
     const fetchLeaderboard = async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
         const response = await apiClient.getLeaderboard(matchId);
         if (Array.isArray(response.data)) {
@@ -23,7 +24,7 @@ export default function Leaderboard() {
     };
 
     fetchLeaderboard();
-    const interval = setInterval(fetchLeaderboard, 5000);
+    const interval = setInterval(fetchLeaderboard, 15000);
     return () => clearInterval(interval);
   }, [matchId, setLeaderboard]);
 

@@ -42,8 +42,15 @@ export const useMatchStore = create<MatchStore>((set) => ({
     set({ scoreboard }),
 
   setChatMessages: (messages: ChatMessage[]) =>
-    set({
-      chatMessages: [...messages].sort((a, b) => a.id - b.id),
+    set((state) => {
+      const sorted = [...messages].sort((a, b) => a.id - b.id);
+      if (
+        sorted.length === state.chatMessages.length &&
+        sorted.every((m, i) => m.id === state.chatMessages[i]?.id)
+      ) {
+        return state;
+      }
+      return { chatMessages: sorted };
     }),
 
   addChatMessage: (message: ChatMessage) =>

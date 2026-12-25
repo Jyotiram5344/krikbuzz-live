@@ -9,6 +9,7 @@ import com.krikbuzz.repository.BallRepository;
 import com.krikbuzz.repository.MatchRepository;
 import com.krikbuzz.repository.PredictionRepository;
 import com.krikbuzz.ws.MatchWebSocketHandler;
+import com.krikbuzz.ws.SessionRegistry;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -19,9 +20,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class BallSimulatorService {
+
+    private static final long ACTIVE_VIEWER_WINDOW_MS = 20_000L;
 
     private final BallRepository ballRepository;
     private final MatchRepository matchRepository;
@@ -30,11 +34,16 @@ public class BallSimulatorService {
     private final PredictionService predictionService;
     private final CommentaryService commentaryService;
     private final ObjectProvider<MatchWebSocketHandler> webSocketHandlerProvider;
+    private final SessionRegistry sessionRegistry;
     private final Random random = new Random();
     private final Object simLock = new Object();
+    private final ConcurrentHashMap<String, Long> lastViewerActivity = new ConcurrentHashMap<>();
 
     @Value("${app.redis.enabled:false}")
     private boolean redisEnabled;
+
+    @Value("${app.simulator.always-on:false}")
+    private boolean alwaysOn;
 
     public BallSimulatorService(BallRepository ballRepository,
                                 MatchRepository matchRepository,
@@ -42,7 +51,8 @@ public class BallSimulatorService {
                                 ObjectMapper objectMapper,
                                 PredictionService predictionService,
                                 CommentaryService commentaryService,
-                                ObjectProvider<MatchWebSocketHandler> webSocketHandlerProvider) {
+                                ObjectProvider<MatchWebSocketHandler> webSocketHandlerProvider,
+                                SessionRegistry sessionRegistry) {
         this.ballRepository = ballRepository;
         this.matchRepository = matchRepository;
         this.redisTemplate = redisTemplate;
@@ -50,10 +60,31 @@ public class BallSimulatorService {
         this.predictionService = predictionService;
         this.commentaryService = commentaryService;
         this.webSocketHandlerProvider = webSocketHandlerProvider;
+        this.sessionRegistry = sessionRegistry;
     }
 
-    @Scheduled(fixedRate = 3000) // Every 3 seconds
+    public void markViewerActive(String matchId) {
+        if (matchId != null && !matchId.isBlank()) {
+            lastViewerActivity.put(matchId, System.currentTimeMillis());
+        }
+    }
+
+    private boolean hasActiveViewer(String matchId) {
+        if (alwaysOn) {
+            return true;
+        }
+        if (sessionRegistry.getLiveSessionCount(matchId) > 0) {
+            return true;
+        }
+        Long lastSeen = lastViewerActivity.get(matchId);
+        return lastSeen != null && (System.currentTimeMillis() - lastSeen) <= ACTIVE_VIEWER_WINDOW_MS;
+    }
+
+    @Scheduled(fixedRate = 3000) // Every 3 seconds while a viewer is active
     public void simulateBall() {
+        if (!hasActiveViewer("demo")) {
+            return;
+        }
         try {
             simulateBallForMatch("demo");
         } catch (Exception e) {

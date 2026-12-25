@@ -47,6 +47,7 @@ public class MatchController {
     @GetMapping("/{matchId}/scoreboard")
     public ResponseEntity<ScoreboardDto> getScoreboard(@PathVariable String matchId) {
         try {
+            ballSimulatorService.markViewerActive(matchId);
             ScoreboardDto scoreboard = matchService.getScoreboard(matchId);
             return ResponseEntity.ok(scoreboard);
         } catch (Exception e) {
@@ -58,6 +59,7 @@ public class MatchController {
     public ResponseEntity<Map<String, List<Ball>>> getBalls(
             @PathVariable String matchId,
             @RequestParam(defaultValue = "0") Integer since) {
+        ballSimulatorService.markViewerActive(matchId);
         List<Ball> balls = matchService.getBallsSince(matchId, since);
         return ResponseEntity.ok(Collections.singletonMap("balls", balls));
     }

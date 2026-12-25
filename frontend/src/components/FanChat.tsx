@@ -11,14 +11,24 @@ export default function FanChat() {
   const [text, setText] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const chatContainerRef = useRef<HTMLDivElement>(null);
+  const lastMsgIdRef = useRef<number | null>(null);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const latestId = chatMessages.length > 0 ? chatMessages[chatMessages.length - 1].id : null;
+    if (latestId !== null && latestId !== lastMsgIdRef.current) {
+      const el = chatContainerRef.current;
+      if (el) {
+        // Scroll ONLY the chat box itself — never the whole browser page
+        el.scrollTop = el.scrollHeight;
+      }
+      lastMsgIdRef.current = latestId;
+    }
   }, [chatMessages]);
 
   useEffect(() => {
     const fetchMessages = async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
         const response = await apiClient.getMessages(matchId);
         if (Array.isArray(response.data)) {
@@ -30,7 +40,7 @@ export default function FanChat() {
     };
 
     fetchMessages();
-    const interval = setInterval(fetchMessages, 5000);
+    const interval = setInterval(fetchMessages, 15000);
     return () => clearInterval(interval);
   }, [matchId, setChatMessages]);
 
@@ -67,7 +77,12 @@ export default function FanChat() {
     <section className="bg-gray-800 rounded-lg p-6 border border-gray-700 h-96 flex flex-col" aria-label="Fan chat">
       <h3 className="text-lg font-bold mb-4">Fan Chat</h3>
 
-      <div className="flex-1 overflow-y-auto mb-4 space-y-2" role="log" aria-live="polite">
+      <div
+        ref={chatContainerRef}
+        className="flex-1 overflow-y-auto mb-4 space-y-2"
+        role="log"
+        aria-live="polite"
+      >
         {chatMessages.length === 0 ? (
           <p className="text-gray-400 text-center text-sm py-8">No messages yet. Be first to chat!</p>
         ) : (
@@ -78,7 +93,6 @@ export default function FanChat() {
             </div>
           ))
         )}
-        <div ref={messagesEndRef} />
       </div>
 
       {error && <p className="text-red-400 text-xs mb-2" role="alert">{error}</p>}

@@ -48,21 +48,23 @@ export default function MatchCentre({ onOpenAuth }: MatchCentreProps) {
 
   useEffect(() => {
     let active = true;
+    let latestSeq = 0;
     reset();
 
-    const fetchData = async (showSpinner: boolean) => {
+    const extractBalls = (data: any): Ball[] =>
+      Array.isArray(data) ? data : Array.isArray(data?.balls) ? data.balls : [];
+
+    const fetchInitial = async () => {
       try {
         const [ballsRes, scoreboardRes] = await Promise.all([
           apiClient.getBalls(matchId, 0),
           apiClient.getScoreboard(matchId),
         ]);
-
         if (!active) return;
-        const ballsData = Array.isArray(ballsRes.data)
-          ? ballsRes.data
-          : Array.isArray(ballsRes.data?.balls)
-          ? ballsRes.data.balls
-          : [];
+        const ballsData = extractBalls(ballsRes.data);
+        if (ballsData.length > 0) {
+          latestSeq = Math.max(...ballsData.map((b) => b.seq));
+        }
         setBalls(ballsData);
         setScoreboard(scoreboardRes.data);
         if (scoreboardRes.data?.currentInnings) {
@@ -71,20 +73,44 @@ export default function MatchCentre({ onOpenAuth }: MatchCentreProps) {
       } catch (error) {
         console.error('Failed to fetch match data:', error);
       } finally {
-        if (active && showSpinner) {
-          setLoading(false);
-        }
+        if (active) setLoading(false);
       }
     };
 
-    fetchData(true);
-    const interval = setInterval(() => fetchData(false), 4000);
+    const refreshIncremental = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const currentBalls = useMatchStore.getState().balls;
+        if (currentBalls.length > 0 && currentBalls[0].seq > latestSeq) {
+          latestSeq = currentBalls[0].seq;
+        }
+        const [ballsRes, scoreboardRes] = await Promise.all([
+          apiClient.getBalls(matchId, latestSeq),
+          apiClient.getScoreboard(matchId),
+        ]);
+        if (!active) return;
+        const newBalls = extractBalls(ballsRes.data);
+        newBalls.forEach((b) => {
+          if (b.seq > latestSeq) latestSeq = b.seq;
+          addBall(b);
+        });
+        setScoreboard(scoreboardRes.data);
+        if (scoreboardRes.data?.currentInnings) {
+          setInnings(scoreboardRes.data.currentInnings);
+        }
+      } catch (error) {
+        console.error('Failed to refresh match data:', error);
+      }
+    };
+
+    fetchInitial();
+    const interval = setInterval(refreshIncremental, 8000);
 
     return () => {
       active = false;
       clearInterval(interval);
     };
-  }, [matchId, setBalls, setScoreboard, reset]);
+  }, [matchId, setBalls, addBall, setScoreboard, reset]);
 
   if (loading) {
     return (
