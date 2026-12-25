@@ -1,0 +1,38 @@
+# Backend
+backend/target/
+backend/.classpath
+backend/.project
+backend/.settings/
+backend/.idea/
+backend/*.iml
+backend/dependency-reduced-pom.xml
+backend/build.log
+backend/build-errors.txt
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+frontend/.env.*.local
+frontend/dist-ssr/
+frontend/*.log
+
+# IDE / Eclipse metadata
+.vscode/
+.idea/
+.metadata/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Environment (never commit secrets)
+.env
+**/.env
+.env.local
+*.env.local
+
+# Build output
+*.jar
+*.class
+*.war
